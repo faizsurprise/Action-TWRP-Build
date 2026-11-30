@@ -119,6 +119,20 @@ def validate_ramdisk(compressed, device):
                 f"Ramdisk entry {name} differs from the source input")
     require("system/bin/postrecoveryboot.sh" not in entries,
             "Unexpected postrecoveryboot.sh in the t2s ramdisk")
+    # Validate runtime crypto corrections made by t2s-fbe-runtime.py.
+    keystore_rc = entries.get("system/etc/init/keystore2.rc", (0, b""))[1]
+    require(b"on property:twrp.exynos2100.crypto.keystore=1\n    start keystore2" in bytes(keystore_rc)
+            and b"    class early_hal\n    disabled\n" in bytes(keystore_rc)
+            and b"on late-init\n    start keystore2" not in bytes(keystore_rc),
+            "Keystore2 startup ordering correction missing from ramdisk")
+    crypto_rc = bytes(entries["system/etc/init/init.exynos2100.crypto.rc"][1])
+    require(crypto_rc.count(b"setenv LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw") == 4,
+            "Missing vendor/odm library path corrections")
+    recovery_binary = bytes(entries["system/bin/recovery"][1])
+    require(b"Exynos crypto: Keymaster and Gatekeeper registered" in recovery_binary
+            and b"Exynos crypto: Keystore2 registered" in recovery_binary,
+            "Runtime crypto registration probes missing from recovery executable")
+    print("- FBE startup: deferred Keystore2 init, vendor library paths and registration probes present (runtime untested)")
     print(f"- Ramdisk: valid gzip/newc, two AArch64 recovery executables, "
           f"{len(module_names)} module load entries, matching touchscreen firmware and port files")
 
