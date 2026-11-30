@@ -129,6 +129,36 @@ reduce unnecessary graph work. They are intentionally guarded against upstream
 source changes; they should not need to expand every time a new unrelated
 platform test dependency is discovered.
 
+### Build 25: FBE startup corrections (experimental)
+
+Build 24 passed static checks but was reported to remain at the TWRP
+splash. The supplied IMG contains an early-starting Keystore2 init service
+and a recovery library environment that omits vendor and ODM library
+directories. No runtime recovery log is available, so the exact hang
+location is not confirmed.
+
+The new guarded `scripts/t2s-fbe-runtime.py` overlay runs after the
+existing port patches. It keeps FBE and metadata decryption enabled,
+mounts vendor/ODM before starting the existing Samsung TEE services,
+checks the TEE readiness properties, probes actual Keymaster 4.0 and
+Gatekeeper 1.0 HIDL registration, then starts Keystore2 and probes its
+AIDL registration before attempting the existing metadata-key unlock.
+It adds per-service vendor/ODM library paths without replacing system
+libraries, replaces the indefinite Keystore2 service-registration wait
+with polling, and stops the metadata failure path from falling through
+to legacy FDE handling. The final validator checks these changes in the
+packaged init files and recovery executable. The kernel, device trees,
+module checks, existing-key path and 64 MiB limit are unchanged.
+
+The deadlines bound registration polling, not arbitrary synchronous
+Binder/HAL calls. The exact Samsung Weaver executable, vendor ELF/SELinux
+compatibility and Android 15 synthetic-password support remain unverified.
+The port does not add a guessed Weaver executable, change credentials,
+format userdata, or replace existing encryption keys. Successful
+compilation is not evidence that credential decryption works; test boot,
+metadata unlock and normal PIN/password unlock separately. Keep a known
+working recovery and boot backup.
+
 ### Validated recovery artifacts
 
 Build 23 (run `46097526475`) **successfully compiled and passed every
