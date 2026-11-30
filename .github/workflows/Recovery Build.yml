@@ -52,6 +52,7 @@ jobs:
             scripts/t2s-disable-hidl-vts.py \
             scripts/stage-firmware.py \
             scripts/t2s-sync-jhza6-ramdisk.py \
+            scripts/t2s-fbe-runtime.py \
             scripts/validate-t2s-recovery.py
           # Exercise the Robolectric parser against test-only and mixed
           # production/test Blueprints before the expensive repo sync.
@@ -232,6 +233,8 @@ jobs:
           git -C "$DEVICE_PATH" apply "$patches/device.patch"
           git -C bootable/recovery apply "$patches/teamwin-recovery.patch"
           git -C system/vold apply "$patches/vold.patch"
+          # Apply guarded crypto runtime corrections to the already patched sources.
+          python3 "$GITHUB_WORKSPACE/scripts/t2s-fbe-runtime.py" "$PWD" "$DEVICE_PATH"
           # The pinned hook enables missing dependencies and auto-applies a different recovery patch.
           rm -- "$DEVICE_PATH/vendorsetup.sh"
           reference="$RUNNER_TEMP/jhza6-reference.img"
