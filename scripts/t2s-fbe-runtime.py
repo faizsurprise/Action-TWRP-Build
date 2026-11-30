@@ -22,7 +22,9 @@ def transform(root: Path, device: Path) -> dict[Path, str]:
     mk = recovery / "Android.mk"
     km = vold / "Keymaster.cpp"
     crypto = device / "t2s/recovery/init.exynos2100.crypto.rc"
-    edits = {p: p.read_text() for p in (rc, pm, mk, km, crypto)}
+    watchdog = device / "recovery/root/init.recovery.exynos2100.rc"
+    ueventd = device / "recovery/root/vendor/etc/ueventd.rc"
+    edits = {p: p.read_text() for p in (rc, pm, mk, km, crypto, watchdog, ueventd)}
 
     # Keystore2 in the previous image started before vendor/odm were mounted.
     # Keep its database in RAM, but explicitly start it after the HALs register.
@@ -181,6 +183,26 @@ static bool WaitForExynosKeystoreRegistration() {
         '        LOG(ERROR) << "Vold unable to get security level from keystore2.";\n'
         '        securityLevel.reset();\n'
         '    }', str(km))
+    # Build 25 runtime evidence: an enforced watchdog entrypoint denial and
+    # repeated EACCES from the system-uid tzdaemon. Preserve the watchdog
+    # service/domain and all authentication; do not switch SELinux permissive.
+    edits[watchdog] = replace_once(edits[watchdog],
+        "    start watchdogd\n", "    restorecon /system/bin/watchdogd\n    start watchdogd\n", str(watchdog))
+    edits[ueventd] = replace_once(edits[ueventd],
+        "# USB \n", "# Samsung TEE recovery daemon runs as system; keep access group-restricted.\n/dev/tzdev                0660   root       system\n\n# USB \n", str(ueventd))
+
+    # Guard the independent manual PIN handler, not just startup Decrypt_Data.
+    # Keep the existing Gatekeeper/Keymaster credential verification intact.
+    edits[pm] = replace_once(edits[pm],
+        "int TWPartitionManager::Decrypt_Device(string Password, int user_id) {\n#ifdef TW_INCLUDE_CRYPTO\n",
+        "int TWPartitionManager::Decrypt_Device(string Password, int user_id) {\n#ifdef TW_INCLUDE_CRYPTO\n#ifdef TW_USE_EXYNOS2100_CRYPTO_SERVICES\n\t// A failed metadata/DE bootstrap leaves TW_IS_FBE unset. Never send an\n\t// FBE credential to the legacy FDE backend in that state.\n\tTWPartition* data = Find_Partition_By_Path(\"/data\");\n\tif (!data || (!data->Key_Directory.empty() &&\n\t    !DataManager::GetIntValue(TW_IS_FBE))) {\n\t\tLOGERR(\"Exynos crypto: FBE initialization incomplete; credential verification unavailable\\n\");\n\t\treturn -1;\n\t}\n#endif\n", str(pm))
+    edits[pm] = replace_once(edits[pm],
+        "\tSet_Crypto_State();\n\tSet_Crypto_Type(\"block\");\n\n\tif (DataManager::GetIntValue(TW_IS_FBE)) {",
+        "\tSet_Crypto_State();\n\tSet_Crypto_Type(DataManager::GetIntValue(TW_IS_FBE) ? \"file\" : \"block\");\n\n\tif (DataManager::GetIntValue(TW_IS_FBE)) {", str(pm))
+    edits[pm] = replace_once(edits[pm],
+        "\t\t\tLOGINFO(\"FBE setup failed. Trying FDE...\\n\");",
+        "#ifdef TW_USE_EXYNOS2100_CRYPTO_SERVICES\n\t\t\tif (!Decrypt_Data->Key_Directory.empty()) {\n\t\t\t\tLOGERR(\"Exynos crypto: FBE initialization incomplete; refusing legacy FDE fallback\\n\");\n\t\t\t\treturn;\n\t\t\t}\n#endif\n\t\t\tLOGINFO(\"FBE setup failed. Trying FDE...\\n\");", str(pm))
+
     return edits
 
 

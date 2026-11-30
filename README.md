@@ -159,6 +159,36 @@ compilation is not evidence that credential decryption works; test boot,
 metadata unlock and normal PIN/password unlock separately. Keep a known
 working recovery and boot backup.
 
+### Build 26: runtime follow-up (experimental)
+
+Build 25 booted into the recovery GUI and exposed the decryption prompt.
+Runtime logs showed repeated `tzdaemon` EACCES on `/dev/tzdev` while
+running as uid/gid system; an enforced SELinux entrypoint denial for
+`watchdogd`; and a manual PIN attempt reaching legacy
+`cryptfs_check_passwd` despite `ro.crypto.type=file`, resulting in
+SIGABRT. The logs stop before the reported full reboot, so the watchdog
+is a candidate rather than a proven reset cause.
+
+The guarded overlay now adds a recovery-only ueventd rule for the exact
+TEE node (0660 root:system), requests restorecon before starting the
+original watchdog service in its existing domain, guards the manual
+credential entry point against incomplete FBE initialization, preserves
+the file crypto type for FBE, and prevents metadata-encrypted devices
+from falling back to legacy FDE. The original metadata and user key
+verification code remains unchanged. Image validation checks both init
+corrections and the compiled guard diagnostics.
+
+The TEE node rule targets a likely DAC mismatch in the recovery
+environment; the actual stock node mode and runtime outcome have not
+been verified. The existing metadata unlock path must still succeed,
+and raw block-device probes earlier in TWRP startup may still fail
+until metadata is unlocked. Android 15 synthetic-password support,
+other vendor service prerequisites, and the watchdog restart cause
+remain unverified. The missing crash_dump helper is not addressed in
+this change; use logcat, dmesg and pstore for diagnosis. Never format
+userdata or metadata, replace encryption keys, bypass credential
+verification, or disable watchdog/SELinux as part of this test.
+
 ### Validated recovery artifacts
 
 Build 23 (run `46097526475`) **successfully compiled and passed every
