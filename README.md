@@ -12,6 +12,8 @@ The GitHub ZIP contains an encrypted CMS file. Never flash the ZIP or CMS file. 
 
 ### Scope of this test
 
+JHZA6's `pa_daemon_teegris.rc` starts Samsung's Process Authenticator when the TEE daemon signals readiness. This branch now requests that original vendor service before starting the trusted-service loader. Its config device uses the firmware's 0440 system/system rule. Recovery also creates the missing TEE scratch parent in the ramdisk before TWRP starts. No EFS writes or credential changes are requested. Whether these changes resolve the observed secure-session rejection requires a device test.
+
 The JHZA6 Keymaster service now searches `/vendor/lib64` before `/system/lib64`. The earlier search order selected recovery libraries missing nine symbols required by Samsung's `libkeymaster4.so`. A static ELF comparison found all nine in the vendor-first dependency set. Gatekeeper and both TEE services retain their previous search order. A successful build does not prove that secure sessions open or that credential-encrypted storage mounts. Verify Keymaster registration, then check for Gatekeeper session errors and an actual F2FS mount at `/data`.
 
 The system UID needs the TEE control, socket and shared-memory devices. The change grants root and the system group access to exactly those three nodes and reapplies the permissions before the daemon starts. It keeps the read-only EFS mount and the original key and credential checks. Watchdog startup now waits briefly for the node, restores the executable, loader and dependency labels, and uses Samsung's 10-second interval and 30-second margin. Init can retry a failed start.

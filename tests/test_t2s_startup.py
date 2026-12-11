@@ -23,7 +23,7 @@ service watchdogd /system/bin/watchdogd 10 20
             startup.TZ: """on property:twrp.exynos2100.crypto.start=1
     mount ext4 /dev/block/by-name/efs /mnt/vendor/efs ro nosuid nodev noexec noload
     start recovery_tzdaemon
-on property:vendor.tzdaemon=Ready
+on property:twrp.exynos2100.crypto.start=1 && property:vendor.tzdaemon=Ready
     start recovery_tzts_daemon
 on property:vendor.tzts_daemon=Ready
     start recovery_keymaster
@@ -53,7 +53,7 @@ service recovery_gatekeeper /vendor/bin/hw/android.hardware.gatekeeper@1.0-servi
     def test_keymaster_vendor_libraries_only(self):
         result = startup.transform(self.files)
         rc = result[startup.TZ]
-        self.assertEqual(rc.count(startup.SYSTEM_PATH), 3)
+        self.assertEqual(rc.count(startup.SYSTEM_PATH), 4)
         self.assertEqual(rc.count(startup.KEYMASTER_PATH), 1)
         self.assertIn(startup.KEYMASTER + "\n    setenv LD_LIBRARY_PATH /vendor/lib64:/system/lib64:", rc)
         for broken in (rc.replace(startup.KEYMASTER_PATH, startup.SYSTEM_PATH),
@@ -62,6 +62,26 @@ service recovery_gatekeeper /vendor/bin/hw/android.hardware.gatekeeper@1.0-servi
                                   "\n    setenv LD_LIBRARY_PATH " + startup.SYSTEM_PATH)):
             with self.assertRaises(ValueError):
                 startup.validate({**result, startup.TZ: broken})
+
+    def test_process_authenticator(self):
+        result = startup.transform(self.files)
+        rc = result[startup.TZ]
+        self.assertIn("service proca /vendor/bin/vendor.samsung.hardware.security.proca@2.0-service", rc)
+        self.assertLess(rc.index("start proca"), rc.index("start recovery_tzts_daemon"))
+        self.assertIn("mkdir /data/vendor/tee 0700 system system", rc)
+        for bad in (rc.replace("    start proca\n", ""),
+                    rc.replace("service proca ", "service renamed "),
+                    rc.replace("0700 system system", "0777 root root"),
+                    rc.replace("vendor.tzdaemon=Ready", "vendor.tzdaemon=Stopped")):
+            with self.assertRaises(ValueError):
+                startup.validate({**result, startup.TZ: bad})
+
+    def test_proca_device_is_read_only(self):
+        result = startup.transform(self.files)
+        for bad in (result[startup.UE].replace("0440", "0660"),
+                    result[startup.UE] + "/dev/proca_config 0440 system system\n"):
+            with self.assertRaises(ValueError):
+                startup.validate({**result, startup.UE: bad})
 
     def test_conflict(self):
         self.files[startup.UE] += "/dev/tziwsock 0666 root root\n"

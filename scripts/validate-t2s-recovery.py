@@ -138,6 +138,12 @@ def validate_ramdisk(compressed, device):
                 f"Unexpected startup file {name}")
         startup[name] = bytes(contents).decode()
     t2s_startup.validate(startup)
+    init_rc = bytes(entries["system/etc/init/hw/init.rc"][1]).decode()
+    require("    mkdir /data\n" in init_rc.split("on init\n", 1)[1].split("\non ", 1)[0]
+            and "    class_start default\n" in init_rc.split("on boot\n", 1)[1].split("\non ", 1)[0]
+            and "    trigger post-fs\n" in init_rc.split("    trigger boot\n", 1)[0],
+            "Unexpected init sequence for pre-mount TEE scratch directory")
+    print("- Samsung Process Authenticator startup and read-only config rule present (runtime untested)")
     require(b"import /vendor/etc/ueventd.rc" in bytes(entries["system/etc/ueventd.rc"][1]),
             "Missing vendor ueventd import")
     for path in t2s_startup.LABELS:

@@ -8,6 +8,16 @@ TZ = "system/etc/init/init.exynos2100.crypto.rc"
 KEYMASTER = "service recovery_keymaster /vendor/bin/hw/android.hardware.keymaster@4.0-service"
 SYSTEM_PATH = "/system/lib64:/vendor/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw"
 KEYMASTER_PATH = "/vendor/lib64:/system/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw"
+PROCA_RULE = "/dev/proca_config        0440   system     system\n"
+PROCA_TRIGGER = "on property:twrp.exynos2100.crypto.start=1 && property:vendor.tzdaemon=Ready\n"
+PROCA_SERVICE = f"""service proca /vendor/bin/vendor.samsung.hardware.security.proca@2.0-service
+    class early_hal
+    setenv LD_LIBRARY_PATH {SYSTEM_PATH}
+    user system
+    group system
+    seclabel u:r:recovery:s0
+    disabled
+"""
 NODES = ("/dev/tzdev", "/dev/tziwsock", "/dev/tziwshmem")
 LIBS = ("libbase.so", "libc++.so", "libc.so", "libm.so", "libdl.so", "liblog.so", "ld-android.so")
 LABELS = ("/system/bin/linker64", *("/system/lib64/" + lib for lib in LIBS),
@@ -34,6 +44,17 @@ def transform(files):
                     for node in NODES)
     start = "    start recovery_tzdaemon\n"
     tz = once(files[TZ], start, setup + start)
+    # Match JHZA6 pa_daemon_teegris.rc. Request the stock process
+    # authenticator at TZ readiness, before clients attempt secure sessions.
+    # Leave authentication and the independent HAL readiness checks intact.
+    ue = once(ue, rules, rules + PROCA_RULE)
+    tz = once(tz, PROCA_TRIGGER, PROCA_TRIGGER + "    start proca\n")
+    tz = once(tz, "service recovery_tzdaemon ", PROCA_SERVICE + "\nservice recovery_tzdaemon ")
+    # The pinned recovery init creates /data on its ramdisk in 'init'.
+    # Prepare the daemon's scratch parent at post-fs, before class_start
+    # default in 'boot' starts TWRP and its userdata mount attempt.
+    tz = ("on post-fs\n    mkdir /data/vendor 0771 root root\n"
+          "    mkdir /data/vendor/tee 0700 system system\n\n" + tz)
     # Samsung libkeymaster4.so imports symbols absent from the TWRP
     # versions of the same-named libraries. Scope the override to this HAL.
     prefix = KEYMASTER + "\n    setenv LD_LIBRARY_PATH "
@@ -64,8 +85,19 @@ def validate(files):
             "    disabled\n    seclabel u:r:watchdogd:s0" not in wd):
         raise ValueError("Unexpected watchdog service")
     services = [section.splitlines() for section in tz.split("\nservice ")[1:]]
-    expected = {"recovery_tzdaemon", "recovery_tzts_daemon", "recovery_keymaster", "recovery_gatekeeper"}
-    if len(services) != 4 or {s[0].split()[0] for s in services} != expected:
+    if not tz.startswith("on post-fs\n    mkdir /data/vendor 0771 root root\n"
+                         "    mkdir /data/vendor/tee 0700 system system\n\n"):
+        raise ValueError("Missing pre-mount TEE scratch parent")
+    proca_rules = [line.split() for line in ue.splitlines() if line.split()[:1] == ["/dev/proca_config"]]
+    if proca_rules != [PROCA_RULE.split()]:
+        raise ValueError("Wrong PROCA config permissions")
+    if (tz.count(PROCA_SERVICE + "\n") != 1 or tz.count("    start proca\n") != 1
+            or PROCA_TRIGGER + "    start proca\n" not in tz
+            or tz.index("    start proca\n") > tz.index("    start recovery_tzts_daemon\n")
+            or tz.index("    start proca\n") > tz.index("    start recovery_keymaster\n")):
+        raise ValueError("Unexpected Samsung Process Authenticator startup")
+    expected = {"proca", "recovery_tzdaemon", "recovery_tzts_daemon", "recovery_keymaster", "recovery_gatekeeper"}
+    if len(services) != len(expected) or {s[0].split()[0] for s in services} != expected:
         raise ValueError("Unexpected crypto service set")
     for section in services:
         name = section[0].split()[0]
