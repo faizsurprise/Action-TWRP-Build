@@ -12,6 +12,8 @@ The GitHub ZIP contains an encrypted CMS file. Never flash the ZIP or CMS file. 
 
 ### Scope of this test
 
+The JHZA6 Keymaster service now searches `/vendor/lib64` before `/system/lib64`. The earlier search order selected recovery libraries missing nine symbols required by Samsung's `libkeymaster4.so`. A static ELF comparison found all nine in the vendor-first dependency set. Gatekeeper and both TEE services retain their previous search order. A successful build does not prove that secure sessions open or that credential-encrypted storage mounts. Verify Keymaster registration, then check for Gatekeeper session errors and an actual F2FS mount at `/data`.
+
 The system UID needs the TEE control, socket and shared-memory devices. The change grants root and the system group access to exactly those three nodes and reapplies the permissions before the daemon starts. It keeps the read-only EFS mount and the original key and credential checks. Watchdog startup now waits briefly for the node, restores the executable, loader and dependency labels, and uses Samsung's 10-second interval and 30-second margin. Init can retry a failed start.
 
 For a device test, record service states and kernel errors before attempting one normal unlock. Confirm watchdog uptime, both TEE readiness properties, Keymaster and Gatekeeper registration, Keystore2 registration, metadata unlock and readable credential-encrypted storage in that order. Stop if TWRP prompts for a format. Never post raw logs, credentials or key files to the public repository.

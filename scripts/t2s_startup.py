@@ -5,6 +5,9 @@ import argparse
 WD = "init.recovery.exynos2100.rc"
 UE = "vendor/etc/ueventd.rc"
 TZ = "system/etc/init/init.exynos2100.crypto.rc"
+KEYMASTER = "service recovery_keymaster /vendor/bin/hw/android.hardware.keymaster@4.0-service"
+SYSTEM_PATH = "/system/lib64:/vendor/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw"
+KEYMASTER_PATH = "/vendor/lib64:/system/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw"
 NODES = ("/dev/tzdev", "/dev/tziwsock", "/dev/tziwshmem")
 LIBS = ("libbase.so", "libc++.so", "libc.so", "libm.so", "libdl.so", "liblog.so", "ld-android.so")
 LABELS = ("/system/bin/linker64", *("/system/lib64/" + lib for lib in LIBS),
@@ -31,6 +34,10 @@ def transform(files):
                     for node in NODES)
     start = "    start recovery_tzdaemon\n"
     tz = once(files[TZ], start, setup + start)
+    # Samsung libkeymaster4.so imports symbols absent from the TWRP
+    # versions of the same-named libraries. Scope the override to this HAL.
+    prefix = KEYMASTER + "\n    setenv LD_LIBRARY_PATH "
+    tz = once(tz, prefix + SYSTEM_PATH + "\n", prefix + KEYMASTER_PATH + "\n")
     # Restore labels on the dynamic loader and its dependency closure as well
     # as watchdogd. Retry an early exit through normal init service restart.
     labels = "".join(f"    restorecon {path}\n" for path in LABELS)
@@ -56,6 +63,20 @@ def validate(files):
     if ("service watchdogd /system/bin/watchdogd 10 30\n    class core\n"
             "    disabled\n    seclabel u:r:watchdogd:s0" not in wd):
         raise ValueError("Unexpected watchdog service")
+    services = [section.splitlines() for section in tz.split("\nservice ")[1:]]
+    expected = {"recovery_tzdaemon", "recovery_tzts_daemon", "recovery_keymaster", "recovery_gatekeeper"}
+    if len(services) != 4 or {s[0].split()[0] for s in services} != expected:
+        raise ValueError("Unexpected crypto service set")
+    for section in services:
+        name = section[0].split()[0]
+        path = SYSTEM_PATH
+        if name == "recovery_keymaster":
+            if "service " + section[0] != KEYMASTER:
+                raise ValueError("Unexpected Keymaster executable")
+            path = KEYMASTER_PATH
+        settings = [line.split() for line in section if line.split()[:2] == ["setenv", "LD_LIBRARY_PATH"]]
+        if settings != [["setenv", "LD_LIBRARY_PATH", path]]:
+            raise ValueError(f"Incorrect library precedence for {name}")
     before_tz = tz.split("    start recovery_tzdaemon\n")[0]
     for node in NODES:
         rules = [s.split() for s in ue.splitlines() if s.split()[:1] == [node]]

@@ -28,8 +28,15 @@ on property:vendor.tzdaemon=Ready
 on property:vendor.tzts_daemon=Ready
     start recovery_keymaster
 service recovery_tzdaemon /vendor/bin/tzdaemon
+    setenv LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw
     user system
     group system readproc
+service recovery_tzts_daemon /vendor/bin/tzts_daemon
+    setenv LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw
+service recovery_keymaster /vendor/bin/hw/android.hardware.keymaster@4.0-service
+    setenv LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw
+service recovery_gatekeeper /vendor/bin/hw/android.hardware.gatekeeper@1.0-service
+    setenv LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw
 """}
 
     def test_guards(self):
@@ -42,6 +49,19 @@ service recovery_tzdaemon /vendor/bin/tzdaemon
                              (startup.WD, "u:r:watchdogd:s0"), (startup.TZ, "efs ro")]:
             with self.subTest(needle=needle), self.assertRaises(ValueError):
                 startup.validate({**result, name: result[name].replace(needle, "changed")})
+
+    def test_keymaster_vendor_libraries_only(self):
+        result = startup.transform(self.files)
+        rc = result[startup.TZ]
+        self.assertEqual(rc.count(startup.SYSTEM_PATH), 3)
+        self.assertEqual(rc.count(startup.KEYMASTER_PATH), 1)
+        self.assertIn(startup.KEYMASTER + "\n    setenv LD_LIBRARY_PATH /vendor/lib64:/system/lib64:", rc)
+        for broken in (rc.replace(startup.KEYMASTER_PATH, startup.SYSTEM_PATH),
+                       rc.replace(startup.SYSTEM_PATH, startup.KEYMASTER_PATH),
+                       rc.replace(startup.KEYMASTER_PATH, startup.KEYMASTER_PATH +
+                                  "\n    setenv LD_LIBRARY_PATH " + startup.SYSTEM_PATH)):
+            with self.assertRaises(ValueError):
+                startup.validate({**result, startup.TZ: broken})
 
     def test_conflict(self):
         self.files[startup.UE] += "/dev/tziwsock 0666 root root\n"

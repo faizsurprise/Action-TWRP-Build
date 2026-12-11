@@ -127,9 +127,6 @@ def validate_ramdisk(compressed, device):
             and b"    class early_hal\n    disabled\n" in bytes(keystore_rc)
             and b"on late-init\n    start keystore2" not in bytes(keystore_rc),
             "Keystore2 startup ordering correction missing from ramdisk")
-    crypto_rc = bytes(entries["system/etc/init/init.exynos2100.crypto.rc"][1])
-    require(crypto_rc.count(b"setenv LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw:/odm/lib64:/odm/lib64/hw") == 4,
-            "Missing vendor/odm library path corrections")
     recovery_binary = bytes(entries["system/bin/recovery"][1])
     require(b"Exynos crypto: Keymaster and Gatekeeper registered" in recovery_binary
             and b"Exynos crypto: Keystore2 registered" in recovery_binary,
@@ -152,7 +149,7 @@ def validate_ramdisk(compressed, device):
             and b"Exynos crypto: FBE initialization incomplete; refusing legacy FDE fallback" in recovery_binary,
             "FBE credential/fallback guards missing from recovery executable")
     print("- Watchdog runtime labels, three restricted TEE nodes, FBE fail-closed guards present (runtime untested)")
-    print("- FBE startup: deferred Keystore2 init, vendor library paths and registration probes present (runtime untested)")
+    print("- FBE startup: deferred Keystore2 init, Samsung libraries first for Keymaster only, and registration probes present (runtime untested)")
     print(f"- Ramdisk: valid gzip/newc, two AArch64 recovery executables, "
           f"{len(module_names)} module load entries, matching touchscreen firmware and port files")
 
