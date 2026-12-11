@@ -5,6 +5,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import t2s_startup as startup
 import t2s_repack
+import t2s_policy
 
 
 class StartupTest(unittest.TestCase):
@@ -87,6 +88,17 @@ service recovery_gatekeeper /vendor/bin/hw/android.hardware.gatekeeper@1.0-servi
         self.files[startup.UE] += "/dev/tziwsock 0666 root root\n"
         with self.assertRaises(ValueError):
             startup.transform(self.files)
+
+    def test_only_stock_directory_search_is_allowed(self):
+        before = b"old policy\n"
+        good = before + t2s_policy.RULE + b"\n"
+        t2s_policy.check_delta(before, good)
+        for bad in (before, good + b"permissive kernel;\n", good.replace(b"search", b"search read"),
+                    good + t2s_policy.RULE + b"\n", good.replace(b"old policy", b"")):
+            with self.assertRaises(ValueError):
+                t2s_policy.check_delta(before, bad)
+        with self.assertRaises(ValueError):
+            t2s_policy.restore(b"unknown policy")
 
     def test_wrong_baseline(self):
         with self.assertRaises(ValueError):

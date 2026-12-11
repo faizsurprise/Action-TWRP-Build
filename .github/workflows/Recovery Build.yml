@@ -35,6 +35,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Build offline recovery policy checker
+        run: |
+          if ! test -f /usr/lib/x86_64-linux-gnu/libsepol.a; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends libsepol-dev
+          fi
+          cc -O2 -Wall -Werror scripts/t2s_rpmb.c /usr/lib/x86_64-linux-gnu/libsepol.a -o "$RUNNER_TEMP/t2s-policy"
+          echo "T2S_POLICY_TOOL=$RUNNER_TEMP/t2s-policy" >> "$GITHUB_ENV"
       - name: Test recovery tooling
         run: python3 -m unittest discover -s tests -v
       - name: Verify and repack the previous recovery artifact
@@ -143,7 +151,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential cpio flex g++-multilib gcc-multilib gperf \
             lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libncurses-dev \
-            libssl-dev libxml2-utils openssl python3 unzip xsltproc zip zlib1g-dev
+            libsepol-dev libssl-dev libxml2-utils openssl python3 unzip xsltproc zip zlib1g-dev
           sudo apt-get clean
           df -h .
 
@@ -270,6 +278,14 @@ jobs:
           # Apply guarded crypto runtime corrections to the already patched sources.
           python3 "$GITHUB_WORKSPACE/scripts/t2s-fbe-runtime.py" "$PWD" "$DEVICE_PATH"
           python3 "$GITHUB_WORKSPACE/scripts/t2s_startup.py" "$DEVICE_PATH/t2s"
+          # Match the single kernel directory permission in JHZA6 recovery.
+          test -f system/sepolicy/private/kernel.te
+          cat >> system/sepolicy/private/kernel.te <<'TE'
+
+          recovery_only(`
+            allow kernel block_device:dir search;
+          ')
+          TE
           # The pinned hook enables missing dependencies and auto-applies a different recovery patch.
           rm -- "$DEVICE_PATH/vendorsetup.sh"
           reference="$RUNNER_TEMP/jhza6-reference.img"
@@ -532,6 +548,8 @@ jobs:
         working-directory: android-source
         run: |
           image=out/target/product/t2s/recovery.img
+          export T2S_POLICY_TOOL="$RUNNER_TEMP/t2s-policy"
+          cc -O2 -Wall -Werror "$GITHUB_WORKSPACE/scripts/t2s_rpmb.c" /usr/lib/x86_64-linux-gnu/libsepol.a -o "$T2S_POLICY_TOOL"
           python3 "$GITHUB_WORKSPACE/scripts/validate-t2s-recovery.py" \
             "$image" "$DEVICE_PATH/t2s" external/avb/avbtool.py | tee "$RUNNER_TEMP/t2s-image-checks.txt"
           cat "$RUNNER_TEMP/t2s-image-checks.txt" >> "$GITHUB_STEP_SUMMARY"

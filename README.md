@@ -12,6 +12,8 @@ The GitHub ZIP contains an encrypted CMS file. Never flash the ZIP or CMS file. 
 
 ### Scope of this test
 
+The Exynos SRPMB driver needs to traverse the block device directory. Recovery denied this kernel lookup during secure storage reads. The full build now includes the stock JHZA6 recovery-only rule `allow kernel block_device:dir search;`. The quick repack uses libsepol offline on a hash-pinned recovery policy, then verifies that the decoded policy differs by exactly this one permission. This grants no block file reads or writes and changes no permissive domains. The checker needs libsepol-dev and the T2S_POLICY_TOOL executable built by the workflow.
+
 JHZA6's `pa_daemon_teegris.rc` starts Samsung's Process Authenticator when the TEE daemon signals readiness. This branch now requests that original vendor service before starting the trusted-service loader. Its config device uses the firmware's 0440 system/system rule. Recovery also creates the missing TEE scratch parent in the ramdisk before TWRP starts. No EFS writes or credential changes are requested. Whether these changes resolve the observed secure-session rejection requires a device test.
 
 The JHZA6 Keymaster service now searches `/vendor/lib64` before `/system/lib64`. The earlier search order selected recovery libraries missing nine symbols required by Samsung's `libkeymaster4.so`. A static ELF comparison found all nine in the vendor-first dependency set. Gatekeeper and both TEE services retain their previous search order. A successful build does not prove that secure sessions open or that credential-encrypted storage mounts. Verify Keymaster registration, then check for Gatekeeper session errors and an actual F2FS mount at `/data`.

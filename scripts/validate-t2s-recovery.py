@@ -10,6 +10,7 @@ import sys
 import zlib
 
 import t2s_startup
+import t2s_policy
 
 
 MAX_IMAGE_SIZE = 67_108_864
@@ -138,6 +139,10 @@ def validate_ramdisk(compressed, device):
                 f"Unexpected startup file {name}")
         startup[name] = bytes(contents).decode()
     t2s_startup.validate(startup)
+    policy_mode, policy = entries.get("sepolicy", (0, b""))
+    require(stat.S_ISREG(policy_mode), "Missing recovery policy")
+    t2s_policy.verify(bytes(policy))
+    print("- Verified SRPMB kernel directory search rule")
     init_rc = bytes(entries["system/etc/init/hw/init.rc"][1]).decode()
     require("    mkdir /data\n" in init_rc.split("on init\n", 1)[1].split("\non ", 1)[0]
             and "    class_start default\n" in init_rc.split("on boot\n", 1)[1].split("\non ", 1)[0]

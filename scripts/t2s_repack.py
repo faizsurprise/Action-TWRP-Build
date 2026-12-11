@@ -7,6 +7,7 @@ import runpy
 import struct
 
 import t2s_startup
+import t2s_policy
 
 baseline = "8edbaa87354bb33c92b6f03bd0a381114149049d2f97094d6f196d198cb00869"
 validator = runpy.run_path(str(Path(__file__).with_name("validate-t2s-recovery.py")))
@@ -18,7 +19,7 @@ def pad(data, alignment):
 
 def edit_cpio(archive, edits):
     # Input has already passed the strict gzip/newc parser. Preserve every
-    # header field except the size of the three modified regular files.
+    # header field except the size of the modified regular files.
     out = bytearray()
     offset = 0
     changed = set()
@@ -34,7 +35,7 @@ def edit_cpio(archive, edits):
                 raise ValueError("Missing startup files")
             return pad(bytes(out) + archive[offset:end], 512)
         if name in edits:
-            payload = edits[name].encode()
+            payload = edits[name]
             out.extend(header[:54] + f"{len(payload):08x}".encode() + archive[offset+62:start])
             out.extend(pad(payload, 4))
             changed.add(name)
@@ -67,12 +68,14 @@ def repack(data):
     entries = validator["ramdisk_entries"](original)
     edits = t2s_startup.transform({f: bytes(entries[f][1]).decode()
                                   for f in (t2s_startup.WD, t2s_startup.UE, t2s_startup.TZ)})
+    edits = {name: text.encode() for name, text in edits.items()}
+    edits["sepolicy"] = t2s_policy.restore(bytes(entries["sepolicy"][1]))
     compressed = gzip.compress(edit_cpio(gzip.decompress(original), edits), compresslevel=9, mtime=0)
     check = validator["ramdisk_entries"](compressed)
     if check.keys() != entries.keys():
         raise ValueError("Ramdisk membership changed")
     for name, (mode, body) in entries.items():
-        expected = edits[name].encode() if name in edits else body
+        expected = edits[name] if name in edits else body
         if check[name] != (mode, expected):
             raise ValueError(f"Unexpected ramdisk change in {name}")
     header = bytearray(data[:start])
