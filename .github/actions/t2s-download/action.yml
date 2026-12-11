@@ -13,6 +13,11 @@ runs:
         IMAGE: ${{ inputs.image }}
       run: |
         set -euo pipefail
+        python3 scripts/t2s_versions.py "$IMAGE" | tee "$RUNNER_TEMP/t2s-storage-check.md"
+        cat "$RUNNER_TEMP/t2s-storage-check.md" >> "$GITHUB_STEP_SUMMARY"
+        if grep -Fq 'Do not flash' "$RUNNER_TEMP/t2s-storage-check.md"; then
+          echo "::warning::Version mismatch risk on t2s. Do not flash this as a decryption fix."
+        fi
         mkdir delivery
         openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$IMAGE" \
           -out delivery/recovery.img.cms .github/t2s-download.pem
@@ -26,6 +31,13 @@ runs:
           echo '~~~'
           cat delivery/recovery.img.sha256
         } >> "$GITHUB_STEP_SUMMARY"
+    - name: Save read-only storage assessment separately
+      uses: actions/upload-artifact@v4
+      with:
+        name: t2s-storage-check-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/t2s-storage-check.md
+        if-no-files-found: error
+        retention-days: 14
     - name: Save encrypted image and SHA-256
       uses: actions/upload-artifact@v4
       with:

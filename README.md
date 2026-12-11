@@ -1,6 +1,6 @@
 # SM-G996B JHZA6 experimental recovery startup
 
-This branch is for the Samsung Galaxy S21+ Exynos on G996BXXSJHZA6. **Device boot, reboot stability and decryption remain unverified.** An unsigned image can leave recovery unusable. Keep an independent verified recovery backup. Do not format data to test decryption.
+This branch is for the Samsung Galaxy S21+ Exynos on G996BXXSJHZA6. **The current recovery boots but fails metadata decryption on the tested setup. Do not flash it as a 0 MB fix.** An unsigned image can leave recovery unusable. Keep an independent verified recovery backup. Do not format data to test decryption.
 
 ### Run from GitHub
 
@@ -9,6 +9,18 @@ This branch is for the Samsung Galaxy S21+ Exynos on G996BXXSJHZA6. **Device boo
 3. Each successful branch run retains an encrypted download for 14 days. The two legacy publication switches have no effect here. Use the command in the run summary from the original Termux environment. It fetches the artifact, decrypts it with the local key and verifies SHA-256 before copying the IMG and checksum into Android Downloads.
 
 The GitHub ZIP contains an encrypted CMS file. Never flash the ZIP or CMS file. The local private key lives at `~/.config/t2s/recovery-download.key`. Keep it private and backed up securely. Losing that key makes these downloads unusable. The public certificate alone cannot decrypt them. This branch workflow is scoped to its own ref. Review the dispatch guard before merging into another branch.
+
+### Version check for 0 MB storage
+
+Both build paths include a separate downloadable `t2s-storage-check` report. The default comparison uses the v3 header in the [Floppy OneUI 1.1.2 package](https://github.com/FlopKernel-Series/flop_exynos2100-build_compendium/releases/tag/flop-v1.1.2). A successful run means packaging succeeded. It cannot establish decryption support.
+
+The [Android recovery layout](https://source.android.com/docs/core/architecture/bootloader/recovery-images) uses a v2 header on this non-A/B device. The v2 ramdisk length occupies the same position as the v3 OS version. The rejected version reported by Keymaster matches the ramdisk length interpreted as a version. This observation needs bootloader confirmation. Changing the size field would break the image.
+
+To compare your own saved images and the corresponding kernel log offline, use the following command. Keep these files private.
+
+```sh
+python3 scripts/t2s_versions.py recovery.img --boot boot.img --log last_kmsg
+```
 
 ### Scope of this test
 
