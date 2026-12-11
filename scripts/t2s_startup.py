@@ -1,0 +1,79 @@
+"""Apply the same JHZA6 startup edits to patched source and a verified local baseline."""
+from pathlib import Path
+import argparse
+
+WD = "init.recovery.exynos2100.rc"
+UE = "vendor/etc/ueventd.rc"
+TZ = "system/etc/init/init.exynos2100.crypto.rc"
+NODES = ("/dev/tzdev", "/dev/tziwsock", "/dev/tziwshmem")
+LIBS = ("libbase.so", "libc++.so", "libc.so", "libm.so", "libdl.so", "liblog.so", "ld-android.so")
+LABELS = ("/system/bin/linker64", *("/system/lib64/" + lib for lib in LIBS),
+          "/linkerconfig", "/linkerconfig/ld.config.txt", "/dev/watchdog", "/system/bin/watchdogd")
+
+
+def paths(device):
+    common = device.parent / "recovery/root"
+    return {WD: common / WD, UE: common / UE, TZ: device / "recovery" / Path(TZ).name}
+
+
+def once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError(f"Unexpected startup input at {old!r}")
+    return text.replace(old, new, 1)
+
+
+def transform(files):
+    # The system-UID TEE process needs the control, socket and shared memory
+    # nodes. Keep access group-restricted even though stock uses mode 0666.
+    rules = "".join(f"{node:<26}0660   root       system\n" for node in NODES)
+    ue = once(files[UE], "/dev/tzdev                0660   root       system\n", rules)
+    setup = "".join(f"    wait {node} 1\n    chown root system {node}\n    chmod 0660 {node}\n"
+                    for node in NODES)
+    start = "    start recovery_tzdaemon\n"
+    tz = once(files[TZ], start, setup + start)
+    # Restore labels on the dynamic loader and its dependency closure as well
+    # as watchdogd. Retry an early exit through normal init service restart.
+    labels = "".join(f"    restorecon {path}\n" for path in LABELS)
+    wd = once(files[WD], "    restorecon /system/bin/watchdogd\n    start watchdogd\n",
+              "    wait /dev/watchdog 2\n" + labels + "    start watchdogd\n")
+    wd = once(wd, "# Set watchdog timer to 30 seconds and fed it every 10 seconds to get a 20 second margin\n"
+              "service watchdogd /system/bin/watchdogd 10 20\n    class core\n    oneshot\n",
+              "# Match JHZA6 recovery's 10s interval and 30s margin. Explicit start only.\n"
+              "service watchdogd /system/bin/watchdogd 10 30\n    class core\n    disabled\n")
+    result = {WD: wd, TZ: tz, UE: ue}
+    validate(result)
+    return result
+
+
+def validate(files):
+    wd, tz, ue = (files[k] for k in (WD, TZ, UE))
+    if wd.count("    start watchdogd\n") != 1 or tz.count("    start recovery_tzdaemon\n") != 1:
+        raise ValueError("Missing or duplicate startup trigger")
+    before_wd = wd.split("    start watchdogd\n")[0]
+    for path in LABELS:
+        if f"    restorecon {path}\n" not in before_wd:
+            raise ValueError(f"Missing early label for {path}")
+    if ("service watchdogd /system/bin/watchdogd 10 30\n    class core\n"
+            "    disabled\n    seclabel u:r:watchdogd:s0" not in wd):
+        raise ValueError("Unexpected watchdog service")
+    before_tz = tz.split("    start recovery_tzdaemon\n")[0]
+    for node in NODES:
+        rules = [s.split() for s in ue.splitlines() if s.split()[:1] == [node]]
+        if rules != [[node, "0660", "root", "system"]]:
+            raise ValueError(f"Unexpected ueventd access for {node}")
+        if f"    wait {node} 1\n    chown root system {node}\n    chmod 0660 {node}\n" not in before_tz:
+            raise ValueError(f"Missing setup before tzdaemon for {node}")
+    for line in ("mount ext4 /dev/block/by-name/efs /mnt/vendor/efs ro nosuid nodev noexec noload",
+                 "property:vendor.tzdaemon=Ready", "property:vendor.tzts_daemon=Ready",
+                 "user system\n    group system readproc"):
+        if line not in tz:
+            raise ValueError(f"Missing TEE prerequisite {line}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("t2s", type=Path)
+    targets = paths(parser.parse_args().t2s)
+    for name, content in transform({k: p.read_text() for k, p in targets.items()}).items():
+        targets[name].write_text(content)
+        print(f"Updated {name}")

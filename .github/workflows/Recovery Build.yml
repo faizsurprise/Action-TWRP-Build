@@ -3,12 +3,16 @@ name: Recovery Build
 on:
   workflow_dispatch:
     inputs:
+      quick_repack:
+        description: Repack verified run 46460098744 while its artifact is available (otherwise leave off for full source build)
+        type: boolean
+        default: false
       publish:
-        description: Publish the validated image as an experimental prerelease
+        description: Ignored on this branch. No release is created.
         type: boolean
         default: false
       save_artifact:
-        description: Save the validated IMG and checksum to this Actions run (may be visible to repository users)
+        description: Ignored on this branch. Encrypted download is always saved.
         type: boolean
         default: false
 
@@ -20,12 +24,41 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  repack:
+    if: github.event.repository.owner.id == github.event.sender.id && github.ref == 'refs/heads/t2s-jhza6-startup' && inputs.quick_repack
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Test recovery tooling
+        run: python3 -m unittest discover -s tests -v
+      - name: Verify and repack the previous recovery artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15401960604/zip" > baseline.zip || {
+            echo "::error::Prior artifact unavailable. Disable quick_repack to build from source."
+            exit 1
+          }
+          echo '9b97482d8fa09fab910803d666ba48089f4c75447031c5b52faaa5444aabcf22  baseline.zip' | sha256sum -c -
+          unzip -p baseline.zip recovery.img > baseline.img
+          python3 scripts/t2s_repack.py baseline.img recovery.img
+      - uses: ./.github/actions/t2s-download
+        with:
+          image: recovery.img
+
   build:
-    if: github.event.repository.owner.id == github.event.sender.id && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.event.repository.owner.id == github.event.sender.id && !inputs.quick_repack && github.ref == 'refs/heads/t2s-jhza6-startup'
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     permissions:
-      contents: write
+      contents: read
     defaults:
       run:
         shell: bash
@@ -57,6 +90,7 @@ jobs:
           # Exercise the Robolectric parser against test-only and mixed
           # production/test Blueprints before the expensive repo sync.
           bash -n scripts/t2s-restore-vintf-host.sh
+          python3 -m unittest discover -s tests -p 'test_t2s_startup.py' -v
           python3 -m unittest discover -s tests -p 'test_t2s_prune_robolectric.py' -v
           python3 -m unittest discover -s tests -p 'test_t2s_sync_jhza6_ramdisk.py' -v
           python3 - <<'PY'
@@ -235,6 +269,7 @@ jobs:
           git -C system/vold apply "$patches/vold.patch"
           # Apply guarded crypto runtime corrections to the already patched sources.
           python3 "$GITHUB_WORKSPACE/scripts/t2s-fbe-runtime.py" "$PWD" "$DEVICE_PATH"
+          python3 "$GITHUB_WORKSPACE/scripts/t2s_startup.py" "$DEVICE_PATH/t2s"
           # The pinned hook enables missing dependencies and auto-applies a different recovery patch.
           rm -- "$DEVICE_PATH/vendorsetup.sh"
           reference="$RUNNER_TEMP/jhza6-reference.img"
@@ -504,36 +539,6 @@ jobs:
           sha256sum recovery.img > recovery.img.sha256
           sha256sum --check --strict recovery.img.sha256
 
-      - name: Upload validated recovery as workflow artifact
-        # Opt-in: this repository is public, so the artifact may be
-        # downloadable by others. The build uses proprietary JHZA6 components.
-        # Uploading is separate from release publication and static validation
-        # cannot establish bootability or FBEv2 compatibility.
-        if: inputs.save_artifact
-        uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/t2s-download
         with:
-          name: t2s-jhza6-recovery-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            android-source/out/target/product/t2s/recovery.img
-            android-source/out/target/product/t2s/recovery.img.sha256
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
-
-      - name: Publish experimental prerelease
-        if: inputs.publish
-        working-directory: android-source/out/target/product/t2s
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          sha256sum --check --strict recovery.img.sha256
-          notes="$RUNNER_TEMP/t2s-release-notes.md"
-          {
-            printf '%s\n\n' 'Experimental TWRP recovery for SM-G996B (t2s) and G996BXXSJHZA6.'
-            printf '%s\n\n' 'Static validation only. Device boot, verified-boot acceptance, and decryption are untested.'
-            cat "$RUNNER_TEMP/t2s-image-checks.txt"
-          } > "$notes"
-          gh release create "t2s-jhza6-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            recovery.img recovery.img.sha256 --target "$GITHUB_SHA" --prerelease --latest=false \
-            --title 'Experimental TWRP 3.7.1 for SM-G996B / JHZA6' --notes-file "$notes"
+          image: android-source/out/target/product/t2s/recovery.img

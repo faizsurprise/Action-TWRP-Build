@@ -1,13 +1,20 @@
-# TWRP build for Samsung Galaxy S21+ Exynos
+# SM-G996B JHZA6 experimental recovery startup
 
-**Recovery Build** targets SM-G996B (`t2s`) on firmware G996BXXSJHZA6. It builds the patched TWRP 3.7.1 source using the minimal TWRP 12.1 manifest on a GitHub-hosted Ubuntu 22.04 x64 runner.
+This branch is for the Samsung Galaxy S21+ Exynos on G996BXXSJHZA6. **Device boot, reboot stability and decryption remain unverified.** An unsigned image can leave recovery unusable. Keep an independent verified recovery backup. Do not format data to test decryption.
 
-1. Set the repository Actions secret `JHZA6_RECOVERY_URL` to a private HTTPS download of the verified raw JHZA6 recovery image. Use a URL that the runner can fetch directly. The required SHA-256 is `31d3fd5882b57a3fb772991e56ce24c9df51fceb25240237844616b194d1faa7`.
-2. As the repository owner, manually run **Recovery Build** on the default branch. Select **Publish the validated image as an experimental prerelease** if you have permission to redistribute the firmware components included in the output.
-3. Check the run log for disk measurements and validation results. The workflow checks for at least 8 GiB free before sync and again before compilation. Peak disk usage during a complete build still needs measurement on this runner.
+### Run from GitHub
 
-Successful publication adds `recovery.img` and `recovery.img.sha256` to GitHub Releases. The workflow checks the partition size, v2 boot layout, staged JHZA6 sections, recovery ramdisk, and any embedded AVB footer. The current device build disables AVB and appends the Samsung `SEANDROIDENFORCE` marker. Device boot, verified-boot acceptance, and decryption are untested.
+1. Open [Recovery Build](https://github.com/faizsurprise/Action-TWRP-Build/actions/workflows/Recovery%20Build.yml) as the repository owner. Select **Run workflow** and choose **t2s-jhza6-startup**.
+2. Leave the options off for a fresh source build using the existing private JHZA6 reference. The optional `quick_repack` path requires the original artifact from run 46460098744, scheduled to expire Dec 14, 2026. It accepts only the pinned archive and image digests. It changes three startup files and checks every ramdisk entry. The default source path works independently of that old artifact.
+3. Each successful branch run retains an encrypted download for 14 days. The two legacy publication switches have no effect here. Use the command in the run summary from the original Termux environment. It fetches the artifact, decrypts it with the local key and verifies SHA-256 before copying the IMG and checksum into Android Downloads.
 
+The GitHub ZIP contains an encrypted CMS file. Never flash the ZIP or CMS file. The local private key lives at `~/.config/t2s/recovery-download.key`. Keep it private and backed up securely. Losing that key makes these downloads unusable. The public certificate alone cannot decrypt them. This branch workflow is scoped to its own ref. Review the dispatch guard before merging into another branch.
+
+### Scope of this test
+
+The system UID needs the TEE control, socket and shared-memory devices. The change grants root and the system group access to exactly those three nodes and reapplies the permissions before the daemon starts. It keeps the read-only EFS mount and the original key and credential checks. Watchdog startup now waits briefly for the node, restores the executable, loader and dependency labels, and uses Samsung's 10-second interval and 30-second margin. Init can retry a failed start.
+
+For a device test, record service states and kernel errors before attempting one normal unlock. Confirm watchdog uptime, both TEE readiness properties, Keymaster and Gatekeeper registration, Keystore2 registration, metadata unlock and readable credential-encrypted storage in that order. Stop if TWRP prompts for a format. Never post raw logs, credentials or key files to the public repository.
 
 ## Recovery-only source graph policy
 

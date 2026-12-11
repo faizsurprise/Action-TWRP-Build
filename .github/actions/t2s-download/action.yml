@@ -1,0 +1,38 @@
+name: Encrypted t2s download
+description: Encrypt validated recovery for the owner's Termux installation
+inputs:
+  image:
+    description: Relative image path
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Prepare encrypted recovery
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        mkdir delivery
+        openssl cms -encrypt -binary -aes-256-gcm -outform DER -in "$IMAGE" \
+          -out delivery/recovery.img.cms .github/t2s-download.pem
+        (cd "$(dirname "$IMAGE")" && sha256sum recovery.img) > delivery/recovery.img.sha256
+        {
+          echo "### Encrypted experimental recovery for SM-G996B JHZA6"
+          echo "Static checks only. Boot, watchdog behavior and decryption require a device test."
+          echo "Run in Termux on the original phone"
+          echo '~~~sh'
+          echo "bash ~/t2s-dec11/repo/scripts/download-t2s.sh $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
+          echo '~~~'
+          cat delivery/recovery.img.sha256
+        } >> "$GITHUB_STEP_SUMMARY"
+    - name: Save encrypted image and SHA-256
+      uses: actions/upload-artifact@v4
+      with:
+        name: t2s-encrypted-${{ github.run_id }}-${{ github.run_attempt }}
+        path: |
+          delivery/recovery.img.cms
+          delivery/recovery.img.sha256
+        if-no-files-found: error
+        compression-level: 0
+        retention-days: 14

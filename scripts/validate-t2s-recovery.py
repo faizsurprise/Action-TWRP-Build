@@ -9,6 +9,8 @@ import subprocess
 import sys
 import zlib
 
+import t2s_startup
+
 
 MAX_IMAGE_SIZE = 67_108_864
 MAX_RAMDISK_SIZE = 256 * 1024 * 1024
@@ -132,19 +134,24 @@ def validate_ramdisk(compressed, device):
     require(b"Exynos crypto: Keymaster and Gatekeeper registered" in recovery_binary
             and b"Exynos crypto: Keystore2 registered" in recovery_binary,
             "Runtime crypto registration probes missing from recovery executable")
-    # Build 26: verify the staged watchdog correction, restricted TEE node
-    # rule and both FBE fail-closed guards in the actual packaged recovery.
-    watchdog_rc = bytes(entries.get("init.recovery.exynos2100.rc", (0, b""))[1])
-    require(b"restorecon /system/bin/watchdogd\n    start watchdogd" in watchdog_rc
-            and b"seclabel u:r:watchdogd:s0" in watchdog_rc,
-            "Watchdog restorecon or original watchdog domain missing")
-    ueventd_rc = bytes(entries.get("vendor/etc/ueventd.rc", (0, b""))[1])
-    require(b"/dev/tzdev                0660   root       system" in ueventd_rc,
-            "Restricted Samsung TEE device rule missing from recovery ueventd")
+    startup = {}
+    for name, path in t2s_startup.paths(device).items():
+        mode, contents = entries.get(name, (0, b""))
+        require(stat.S_ISREG(mode) and contents == path.read_bytes(),
+                f"Unexpected startup file {name}")
+        startup[name] = bytes(contents).decode()
+    t2s_startup.validate(startup)
+    require(b"import /vendor/etc/ueventd.rc" in bytes(entries["system/etc/ueventd.rc"][1]),
+            "Missing vendor ueventd import")
+    for path in t2s_startup.LABELS:
+        if path.startswith("/system/"):
+            mode, contents = entries.get(path[1:], (0, b""))
+            require(stat.S_ISREG(mode) and bytes(contents[:4]) == b"\x7fELF",
+                    f"Missing watchdog ELF dependency {path}")
     require(b"Exynos crypto: FBE initialization incomplete; credential verification unavailable" in recovery_binary
             and b"Exynos crypto: FBE initialization incomplete; refusing legacy FDE fallback" in recovery_binary,
             "FBE credential/fallback guards missing from recovery executable")
-    print("- Build 26: watchdog label repair, restricted TEE node access, FBE fail-closed guards present (runtime untested)")
+    print("- Watchdog runtime labels, three restricted TEE nodes, FBE fail-closed guards present (runtime untested)")
     print("- FBE startup: deferred Keystore2 init, vendor library paths and registration probes present (runtime untested)")
     print(f"- Ramdisk: valid gzip/newc, two AArch64 recovery executables, "
           f"{len(module_names)} module load entries, matching touchscreen firmware and port files")
