@@ -85,7 +85,19 @@ def main():
     try:
         reference = read_image(args.boot, 3)[0] if args.boot else REFERENCE
         rejection = failure(args.log.read_bytes()) if args.log else None
-        print(report(read_image(args.recovery, 2), reference, rejection))
+        with args.recovery.open("rb") as image:
+            v3 = image.read(44)[40:44] == struct.pack("<I", 3)
+        if v3:
+            value = read_image(args.recovery, 3)[0]
+            if value != reference:
+                raise ValueError("R3 header differs from the Android boot version")
+            print("### SM-G996B JHZA6 R3 experimental recovery")
+            print(f"V3 header matches Android at {value}. Runtime Keymaster and decryption untested.")
+            print("Requires the matching Floppy OneUI 1.1.2 KN vendor_boot and DTBO.")
+            if rejection:
+                print(f"Supplied log reports a rejection. Required {rejection[0]}, received {rejection[1]}.")
+        else:
+            print(report(read_image(args.recovery, 2), reference, rejection))
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
 

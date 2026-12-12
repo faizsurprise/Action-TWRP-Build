@@ -8,6 +8,9 @@ attempt=${2:-1}
 key="$HOME/.config/t2s/recovery-download.key"
 dest="$HOME/storage/downloads"
 name="TWRP-SM-G996B-JHZA6-Startup-Test-$run-$attempt.img"
+if [[ ${3:-} == R3 ]]; then
+    name="TWRP-SM-G996B-JHZA6-R3-v3-EXPERIMENTAL-$run-$attempt.img"
+fi
 [[ -f "$key" && -d "$dest" ]] || { echo "Missing local private key or Downloads directory" >&2; exit 1; }
 dir=$(mktemp -d "$HOME/.config/t2s/download.XXXXXXXX")
 trap 'rm -f -- "$dir/recovery.img.cms" "$dir/recovery.img.sha256" "$dir/recovery.img"; rmdir "$dir"' EXIT

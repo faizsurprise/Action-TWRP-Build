@@ -27,7 +27,11 @@ runs:
           echo "Static checks only. Boot, watchdog behavior and decryption require a device test."
           echo "Run in Termux on the original phone"
           echo '~~~sh'
-          echo "bash ~/t2s-dec11/repo/scripts/download-t2s.sh $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
+          if [[ $GITHUB_REF == refs/heads/t2s-jhza6-v3 ]]; then
+            echo "bash ~/t2s-dec12-v3/scripts/download-t2s.sh $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT R3"
+          else
+            echo "bash ~/t2s-dec11/repo/scripts/download-t2s.sh $GITHUB_RUN_ID $GITHUB_RUN_ATTEMPT"
+          fi
           echo '~~~'
           cat delivery/recovery.img.sha256
         } >> "$GITHUB_STEP_SUMMARY"

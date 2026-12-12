@@ -1,4 +1,19 @@
-# SM-G996B JHZA6 experimental recovery startup
+# Galaxy S21+ SM-G996B JHZA6 · R3 layout experiment
+
+**Experimental image for one specific kernel and firmware combination. Boot and decryption require hardware validation.** Keep a verified independent backup. Do not install during an unresolved erase request. Do not format storage to test this image.
+
+R3 packages the existing TWRP userspace with the exact v3 header and kernel from the [Floppy OneUI 1.1.2 KN build](https://github.com/FlopKernel-Series/flop_exynos2100-build_compendium/releases/tag/flop-v1.1.2). Its Android version field stays at byte 16. The real compressed ramdisk length goes at byte 12. The older v2 layout puts its length at byte 16, which matched the unexpected Keymaster reading in prior tests.
+
+The [v3 layout](https://source.android.com/docs/core/architecture/partitions/vendor-boot-partitions) depends on the matching vendor_boot and DTBO already on the device. The original [standalone v2 design](https://source.android.com/docs/core/architecture/bootloader/recovery-images) carries separate recovery device trees. Samsung's loader has a v3 path after partition selection, but a standalone v3 recovery is experimental. This branch supplies no bootloader, boot, vendor_boot, DTBO or key changes. Recovery may fail to start or be unable to access storage. A header match alone cannot establish what Keymaster receives.
+
+### Build and verify
+
+1. Choose **t2s-jhza6-v3** in **Recovery Build**. The branch always uses the pinned repack artifact. The GitHub workflow checks the public release and its unpacked components by SHA-256. It leaves encrypted artifacts for the owner, with no release.
+2. For an offline build use `python3 scripts/t2s_v3.py startup-v2.img public recovery.img`. Supply the verified v2 output of run 48895161778 and the two decompressed public images in the public directory. Run `python3 -m unittest discover -s tests -v`.
+3. The builder keeps recovery userspace and policy, drops incompatible stock kernel modules, selects the matching vendor module order and mirrors recovery configuration into the existing vendor /etc directory. It validates the packed archive, header, kernel, size and trailer. Confirm the matching vendor and device tree on the test unit independently.
+4. Hardware success requires a normal recovery startup, the expected Keymaster version, a successful encrypted /data mount and access to existing files after normal authentication. Never use an erase to test it.
+
+## Prior v2 startup branch documentation
 
 This branch is for the Samsung Galaxy S21+ Exynos on G996BXXSJHZA6. **The current recovery boots but fails metadata decryption on the tested setup. Do not flash it as a 0 MB fix.** An unsigned image can leave recovery unusable. Keep an independent verified recovery backup. Do not format data to test decryption.
 

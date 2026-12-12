@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   repack:
-    if: github.event.repository.owner.id == github.event.sender.id && github.ref == 'refs/heads/t2s-jhza6-startup' && inputs.quick_repack
+    if: github.event.repository.owner.id == github.event.sender.id && (github.ref == 'refs/heads/t2s-jhza6-v3' || (github.ref == 'refs/heads/t2s-jhza6-startup' && inputs.quick_repack))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -51,12 +51,32 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15401960604/zip" > baseline.zip || {
-            echo "::error::Prior artifact unavailable. Disable quick_repack to build from source."
+            echo "::error::Prior artifact unavailable. R3 requires the pinned baseline. For v2 use the startup branch source build."
             exit 1
           }
           echo '9b97482d8fa09fab910803d666ba48089f4c75447031c5b52faaa5444aabcf22  baseline.zip' | sha256sum -c -
           unzip -p baseline.zip recovery.img > baseline.img
-          python3 scripts/t2s_repack.py baseline.img recovery.img
+          if [[ $GITHUB_REF == refs/heads/t2s-jhza6-v3 ]]; then
+            python3 scripts/t2s_repack.py baseline.img startup-v2.img
+          else
+            python3 scripts/t2s_repack.py baseline.img recovery.img
+          fi
+      - name: Build R3 with the matching public kernel and vendor module manifest
+        if: github.ref == 'refs/heads/t2s-jhza6-v3'
+        run: |
+          set -euo pipefail
+          if ! command -v lz4 >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends lz4
+          fi
+          url="https://github.com/FlopKernel-Series/flop_exynos2100-build_compendium/releases/download/flop-v1.1.2"
+          curl -fLsS --retry 3 "$url/FloppyOneUI_v1.1.2-KSUNext-SUSFS-exynos2100-20260530-1437.tar" -o public.tar
+          echo 'ee8f23f3dc7e40f728dfa2a43baf60db3eb5f4e917a27f6e1d55a7db1610a6e1  public.tar' | sha256sum -c -
+          mkdir public
+          for img in boot.img vendor_boot.img; do
+            tar -xOf public.tar "$img.lz4" | lz4 -dc > "public/$img"
+          done
+          python3 scripts/t2s_v3.py startup-v2.img public recovery.img
       - uses: ./.github/actions/t2s-download
         with:
           image: recovery.img
